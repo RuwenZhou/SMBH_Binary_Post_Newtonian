@@ -1,0 +1,295 @@
+\documentclass[11pt]{article}
+
+\usepackage[UTF8]{ctex}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[section]{placeins}
+\usepackage[labelfont=bf]{caption}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!55!black,
+    citecolor=blue!55!black,
+    urlcolor=blue!55!black
+}
+
+\graphicspath{{./}}
+
+\title{SMBHB Orbital Simulation: Newtonian and 2.5PN Disk-Crossing Model}
+\author{Ruwen Zhou}
+\date{May 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+本文档总结当前版本 \texttt{SMBHB\_PN.py} 中使用的超大质量双黑洞
+(SMBHB) 轨道模型、参数约定、后牛顿动力学、吸积盘穿越判据以及耀发到达时刻的计算方式。
+与旧版本相比，当前版本明确采用大黑洞 $M_2$ 的施瓦西半径
+$R_s=2GM_2/c^2$ 作为轨道半通径 $p$ 和吸积盘厚度 $H$ 的归一化尺度。
+\end{abstract}
+
+\section{模型约定}
+
+我们考虑一个由大黑洞 $M_2$ 和小黑洞 $M_1$ 组成的双黑洞系统，其中
+\[
+    M_2 > M_1, \qquad q \equiv \frac{M_1}{M_2}.
+\]
+大黑洞 $M_2$ 被视为主黑洞，并假设其吸积盘位于参考系的 $xy$ 平面。
+小黑洞 $M_1$ 沿偏心轨道运动并周期性穿过该吸积盘，从而产生理想化耀发事件。
+
+当前代码采用相对坐标描述双体运动：
+\[
+    \bm{r} = \bm{r}_1 - \bm{r}_2,
+\]
+其中 $\bm{r}_1$ 是小黑洞 $M_1$ 的位置，$\bm{r}_2$ 是大黑洞 $M_2$ 的位置。
+因此，$\bm{r}$ 可理解为从大黑洞指向小黑洞的相对位置矢量。质心系中的两个位置为
+\[
+    \bm{r}_1 = \frac{M_2}{M_1+M_2}\bm{r}, \qquad
+    \bm{r}_2 = -\frac{M_1}{M_1+M_2}\bm{r}.
+\]
+
+\subsection{尺度半径}
+
+由于吸积盘属于大黑洞 $M_2$，当前模型使用大黑洞的施瓦西半径作为长度归一化尺度：
+\[
+    R_s \equiv \frac{2GM_2}{c^2}.
+\]
+轨道半通径和吸积盘半厚度分别写为
+\[
+    p = p_{\rm multiple} R_s, \qquad
+    H = H_{\rm multiple} R_s.
+\]
+这一点非常重要：若误用小黑洞 $M_1$ 的施瓦西半径，则当 $q=0.01$ 时，
+$R_s$ 和 $p$ 都会被低估 $100$ 倍，开普勒周期会近似被低估 $100^{3/2}=1000$ 倍。
+
+\section{输入参数}
+
+\subsection{质量参数}
+
+\begin{table}[!htbp]
+\centering
+\caption{质量参数}
+\begin{tabular}{lll}
+\toprule
+符号/变量 & 含义 & 当前示例值 \\
+\midrule
+\texttt{m2\_solar} & 大黑洞质量 $M_2$，单位为 $M_\odot$ & $10^6$ \\
+\texttt{q} & 质量比 $q=M_1/M_2$ & $0.01$ \\
+$M_1$ & 小黑洞质量，$M_1=qM_2$ & $10^4M_\odot$ \\
+$M$ & 总质量，$M=M_1+M_2$ & $1.01\times10^6M_\odot$ \\
+$\nu$ & 对称质量比，$\nu=M_1M_2/M^2$ & 由代码计算 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{轨道参数}
+
+初始轨道由一组牛顿椭圆轨道根数给出，随后可由牛顿方程或 2.5PN 方程继续演化。
+半通径 $p$ 与半长轴 $a$ 的关系为
+\[
+    a = \frac{p}{1-e^2}.
+\]
+初始相对距离为
+\[
+    r = \frac{p}{1+e\cos f_0}.
+\]
+
+\begin{table}[!htbp]
+\centering
+\caption{轨道参数}
+\begin{tabular}{lll}
+\toprule
+变量 & 含义 & 当前示例值 \\
+\midrule
+\texttt{p\_multiple} & 半通径 $p/R_s(M_2)$ & $100$ \\
+\texttt{e} & 偏心率 & $0.3$ \\
+\texttt{inclination} & 轨道面相对吸积盘平面的倾角 $\iota$ & $\pi/3$ \\
+\texttt{Omega} & 升交点经度 $\Omega$ & $\pi/3$ \\
+\texttt{omega} & 近心点幅角 $\omega$ & $\pi/4$ \\
+\texttt{f0} & 初始真近点角 $f_0$ & $\pi/4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在代码中，初始位置和速度先在轨道平面内由开普勒轨道给出，再通过
+$(\Omega,\iota,\omega)$ 旋转到吸积盘坐标系。吸积盘中平面定义为 $z=0$。
+
+\subsection{视线方向}
+
+视线方向定义为从系统质心指向观测者的单位矢量 $\hat{\bm{n}}$：
+\[
+    \hat{\bm{n}} =
+    (\sin\theta\cos\phi,\ \sin\theta\sin\phi,\ \cos\theta).
+\]
+当前示例采用
+\[
+    \theta = \frac{\pi}{2}, \qquad \phi=\frac{\pi}{4}.
+\]
+该方向只影响光行时修正，不改变源参考系中的轨道演化。
+
+\section{动力学方程}
+
+\subsection{牛顿动力学}
+
+牛顿模式下，相对坐标满足
+\[
+    \frac{d^2\bm{r}}{dt^2}
+    =
+    -\frac{GM}{r^3}\bm{r},
+\]
+其中 $M=M_1+M_2$。
+
+\subsection{2.5PN 动力学}
+
+当前代码中的 \texttt{PN25} 模式采用非自旋点质量双体的相对运动方程。
+加速度写为
+\[
+    \bm{a}
+    =
+    -GM\left[
+    \frac{(1+A)\bm{r}}{r^3}
+    +
+    \frac{B\bm{v}}{r^2}
+    \right],
+\]
+其中
+\[
+    A = \frac{A_{\rm 1PN}}{c^2}
+      + \frac{A_{\rm 2PN}}{c^4}
+      + \frac{A_{\rm 2.5PN}}{c^5},
+    \qquad
+    B = \frac{B_{\rm 1PN}}{c^2}
+      + \frac{B_{\rm 2PN}}{c^4}
+      + \frac{B_{\rm 2.5PN}}{c^5}.
+\]
+这里 $r=|\bm{r}|$，$v=|\bm{v}|$，径向速度定义为
+\[
+    \dot{r} = \frac{\bm{v}\cdot\bm{r}}{r}.
+\]
+1PN 和 2PN 项描述保守轨道修正；2.5PN 项描述引力波辐射反作用，因此会导致轨道能量和角动量耗散。
+
+\section{吸积盘穿越与耀发时刻}
+
+吸积盘被简化为位于 $xy$ 平面、半厚度为 $H$ 的薄盘层。当前穿盘判据为
+\[
+    |z_1-z_2| < H,
+\]
+其中 $z_1-z_2$ 即相对坐标的 $z$ 分量。代码只在小黑洞从盘外首次进入盘层时记录一次耀发，
+避免在同一次穿盘过程中因多个采样点都位于盘内而重复计数。
+
+源参考系中的穿盘时刻记为 $t_{\rm src}$。观测时刻加入一阶光行时修正：
+\[
+    t_{\rm obs}
+    =
+    t_{\rm src}
+    -
+    \frac{\bm{r}_1\cdot\hat{\bm{n}}}{c}.
+\]
+这里 $\bm{r}_1$ 是小黑洞在质心系中的位置，$\hat{\bm{n}}$ 指向观测者。
+因此，当小黑洞沿视线方向更靠近观测者时，信号更早到达。
+
+\section{数值设置}
+
+积分时长用初始牛顿开普勒周期归一化：
+\[
+    P_K = 2\pi\sqrt{\frac{a^3}{GM}},
+    \qquad
+    t_{\max}=N_{\rm orb}P_K.
+\]
+当前代码中时间采样为
+\[
+    \Delta t = \frac{P_K}{50000}.
+\]
+需要注意的是，在 PN 演化中 $P_K$ 只是初始参考周期；由于近心点进动和 2.5PN 耗散，真实轨道并非严格周期运动。
+
+\begin{table}[!htbp]
+\centering
+\caption{当前示例中的数值设置}
+\begin{tabular}{lll}
+\toprule
+变量 & 含义 & 当前示例值 \\
+\midrule
+\texttt{t\_max\_multiple} & 积分时长，单位为 $P_K$ & $20$ \\
+\texttt{disk\_thickness\_multiple} & 吸积盘半厚度 $H/R_s(M_2)$ & $1$ \\
+\texttt{integrator} & 动力学模型 & \texttt{PN25} \\
+\texttt{rtol}, \texttt{atol} & \texttt{solve\_ivp} 容差 & $10^{-20}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+实际生产运行时，$10^{-20}$ 的容差通常低于双精度浮点数的有效精度。
+建议使用 $10^{-10}$--$10^{-12}$ 进行收敛测试，并比较耀发时刻是否稳定。
+
+\section{新版作图输出}
+
+当前版本的 \texttt{SMBHB\_PN.py} 生成三联图，用于合作组快速检查模型设置：
+\begin{enumerate}
+    \item \textbf{质心系三维轨道图}：显示小黑洞 $M_1$、大黑洞 $M_2$ 和质心位置，坐标单位为 $R_s(M_2)$。
+    \item \textbf{穿盘几何图}：显示相对高度 $(z_1-z_2)/R_s(M_2)$，并用阴影标出吸积盘层 $|z|<H$。
+    \item \textbf{玩具光变曲线}：显示源参考系采样到的穿盘事件，并用红色标出加入光行时修正后的观测耀发时刻。
+\end{enumerate}
+
+若在代码中设置
+\begin{verbatim}
+save_path="binary_flare_summary.png"
+\end{verbatim}
+则会在运行目录保存新版图像。若该图片存在，本文档会自动插入：
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{binary_flare_summary.png}{
+    \includegraphics[width=\linewidth]{binary_flare_summary.png}
+}{
+    \fbox{\parbox{0.9\linewidth}{
+    \centering
+    \vspace{1em}
+    未找到 \texttt{binary\_flare\_summary.png}。\\
+    请在 \texttt{SMBHB\_PN.py} 中设置
+    \texttt{save\_path="binary\_flare\_summary.png"} 后重新运行代码。
+    \vspace{1em}
+    }}
+}
+\caption{当前代码生成的 SMBHB 轨道、穿盘几何和耀发观测时刻三联图。}
+\label{fig:new-summary}
+\end{figure}
+
+\section{当前模型的物理近似与限制}
+
+\begin{itemize}
+    \item \textbf{吸积盘模型简化}：吸积盘只被建模为固定厚度的平面层，没有包含盘密度、温度、速度场或辐射转移。
+    \item \textbf{耀发强度为占位量}：当前代码中每次穿盘的耀发强度设为 $1$，只用于标记事件时刻，不代表真实光度。
+    \item \textbf{穿盘时刻由采样点确定}：当前实现使用离散采样点判断是否进入盘层。若需要高精度拟合耀发时刻，建议改用事件函数或在相邻采样点之间插值求交。
+    \item \textbf{初始条件为牛顿轨道根数}：初始位置和速度来自牛顿椭圆轨道，随后进入 PN 演化。对于较小 $p/R_s$ 的系统，可进一步使用 PN 一致的初始条件。
+    \item \textbf{未包含自旋效应}：当前 PN 方程没有包含黑洞自旋、Lense--Thirring 进动或盘-轨道相互作用。
+\end{itemize}
+
+\section{代码调用示例}
+
+\begin{verbatim}
+flare_times = simulate_binary_flares(
+    m2_solar=1e6,
+    q=0.01,
+    t_max_multiple=20,
+    p_multiple=100,
+    e=0.3,
+    inclination=np.pi/3,
+    Omega=np.pi/3,
+    omega=np.pi/4,
+    f0=np.pi/4,
+    theta=np.pi/2,
+    phi=np.pi/4,
+    disk_thickness_multiple=1,
+    integrator='PN25',
+    rtol=1e-10,
+    atol=1e-10,
+    plot_results=True,
+    save_path="binary_flare_summary.png"
+)
+\end{verbatim}
+
+\end{document}
